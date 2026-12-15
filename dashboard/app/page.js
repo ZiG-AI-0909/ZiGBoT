@@ -133,6 +133,7 @@ export default async function Home({ searchParams }) {
                         {invite ? <a className="btn btn-primary btn-lg l-glow" href={invite} target="_blank" rel="noreferrer">➕ Add to Discord</a> : null}
                         <a className="btn btn-lg" href={APP_DIRECTORY_URL} target="_blank" rel="noreferrer">View in App Directory ↗</a>
                         <a className="btn btn-lg" href={studioHref}>Open ZiGBoT Studio →</a>
+                        <Link className="btn btn-lg" href="/features/office-tools">Office tools →</Link>
                         <Link className="btn btn-ghost btn-lg" href="/commands">See commands</Link>
                         {current ? <Link className="btn btn-ghost btn-lg" href="/dashboard">Open dashboard</Link> : null}
                     </div>
