@@ -49,6 +49,25 @@ test('bot health: "/" is unchanged; /healthz reports readiness as JSON (200 read
     }
 });
 
+test('bot health: GET /health answers 200 with the liveness JSON only', async () => {
+    const server = startHealthServer(0);
+    await new Promise((r) => server.once('listening', r));
+    try {
+        const res = await get(server.address().port, '/health');
+        assert.equal(res.status, 200);
+        assert.match(res.type, /application\/json/);
+        const body = JSON.parse(res.body);
+        assert.deepEqual(Object.keys(body).sort(), ['service', 'status', 'success', 'timestamp', 'uptime']);
+        assert.equal(body.success, true);
+        assert.equal(body.service, 'ZigBot');
+        assert.equal(body.status, 'healthy');
+        assert.ok(!Number.isNaN(Date.parse(body.timestamp)), 'timestamp is an ISO date');
+        assert.ok(Number.isInteger(body.uptime) && body.uptime >= 0, 'uptime is a whole number of seconds');
+    } finally {
+        server.close();
+    }
+});
+
 test('the status report the bot exposes holds no ids, tokens or settings', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.js'), 'utf8');
     const fn = src.slice(src.indexOf('function botStatus()'), src.indexOf('startHealthServer(undefined'));

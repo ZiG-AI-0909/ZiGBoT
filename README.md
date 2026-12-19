@@ -435,3 +435,62 @@ commands require this permission.
 - **Compliance stance:** playback is restricted to direct HTTPS sources — no YouTube/Spotify scraping, search, or DRM bypass, by explicit design.
 - **Safety in depth:** crisis gate → intent classification → authorization → confirmation → execution → audit → post-generation moderation. Prompts are never the only safety boundary.
 - **Behavior accountability:** positive/negative signals (conservative detection + structural spam + admin warnings/timeouts) feed a 30-day sliding-window ledger (+1/−2). The AI's treatment adapts to the derived standing (valued/respected/neutral/rocky/hostile) via prompt ground truth — sharper for rocky/hostile members, warmer for valued ones, with every guardrail intact. "What's my reputation?" is answered from the real record.
+
+---
+
+## 17. Keep the Render bot awake (GitHub Actions keep-alive)
+
+Render sleeps a free web service after 15 minutes with no HTTP traffic. The bot answers on its health server (`src/health.js`):
+
+- `GET /` → `200` plain text `ZiGBoT is alive` (unchanged).
+- `GET /health` → `200` JSON `{"success":true,"service":"ZigBot","status":"healthy","timestamp":"<ISO date>","uptime":<seconds>}`. No database work, no internal data. The keep-alive uses this path.
+- `GET /healthz` → JSON readiness report (200 ready, 503 not), unchanged.
+
+The workflow `.github/workflows/render-keepalive.yml` sends one `GET` request to the health URL every 14 minutes. It also runs on demand (`workflow_dispatch`). It uses no external cron service and no third-party actions.
+
+### 1. Add the repository secret
+
+1. Open the GitHub repository → **Settings** → **Secrets and variables** → **Actions**.
+2. Click **New repository secret**.
+3. Name: `RENDER_HEALTH_URL`.
+4. Value: `https://zigbot-7nzk.onrender.com/health`.
+5. Click **Add secret**. The value is masked in workflow logs.
+
+If the secret is missing, the workflow stops with a clear error message.
+
+### 2. Find the Render health endpoint URL
+
+1. Open the Render dashboard → your bot service (a **Web Service**, not a background worker).
+2. Copy the URL at the top of the service page, for example `https://zigbot-bot.onrender.com`.
+3. Add `/health` at the end. Open it in a browser: you should see `{"success":true,"service":"ZigBot","status":"healthy","timestamp":"...","uptime":123}`.
+
+The URL is not stored in the repo, so the secret is the only place it lives.
+
+### 3. Enable GitHub Actions
+
+1. Open the repository → **Actions** tab.
+2. If GitHub asks, click **I understand my workflows, go ahead and enable them**.
+3. Open **Render keep-alive** in the left list. Scheduled runs start on the next 14-minute boundary.
+
+### 4. Run the workflow manually
+
+1. Open **Actions** → **Render keep-alive**.
+2. Click **Run workflow** → **Run workflow**.
+3. Open the new run and the `Ping Render health endpoint` job. The log shows each attempt, the HTTP status and the response body head.
+
+### 5. Troubleshoot a failed health check
+
+- **"Repository secret RENDER_HEALTH_URL is not set"** → add the secret from step 1. Check the name for typos.
+- **HTTP 404** → the URL path is wrong. Use the exact service URL plus `/health`.
+- **HTTP 502 / 503 / 504, or timeout** → the service is waking up or crashed. Open the Render dashboard → **Logs** and check the last deploy and the bot log.
+- **curl exit 6 / 7** → the host is wrong or DNS failed. Copy the URL again from Render.
+- **Workflow passes but the bot is offline** → check the Render log for `ZiGBoT is online`. A crash loop needs a code or env fix on Render.
+
+### Limits (honest)
+
+- GitHub schedules are not exact. A run can be delayed a few minutes when GitHub is busy. The 14-minute interval leaves a 1-minute buffer before Render's 15-minute sleep.
+- An HTTP ping keeps the **web service** awake. It cannot keep a **background worker** awake, because a worker has no HTTP port.
+- GitHub disables scheduled workflows after 60 days with no repository activity. Push a commit or use **Run workflow** to keep it on.
+- **Free-tier minutes:** Actions is free for public repositories. For a private repository, each job is billed as at least 1 minute. About 103 runs a day is about 3,100 minutes a month, which is more than the 2,000 free minutes. Use a public repository, or accept the extra minutes.
+- Render's free plan gives 750 instance hours a month. One service kept awake uses about 730 hours, so keep only this service awake on the free plan.
+- A keep-alive is not a guarantee. Render can still restart or redeploy the service, and the bot reconnects by itself after a restart.
