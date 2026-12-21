@@ -26,6 +26,21 @@ export async function requireUser() {
     return current;
 }
 
+/** True when the account has a Google (Gmail) identity linked. */
+export function isGoogleUser(user) {
+    if (!user) return false;
+    if ((user.identities || []).some((identity) => identity.provider === 'google')) return true;
+    return user.app_metadata?.provider === 'google';
+}
+
+/** Office tools and bulk email need a Google (Gmail) sign-in; no Discord identity needed. */
+export async function requireGoogleUser() {
+    const current = await getCurrentUser();
+    if (!current) throw new HttpError(401, 'Please sign in with Google to use this tool.');
+    if (!isGoogleUser(current.user)) throw new HttpError(403, 'Sign in with Google to use this tool.');
+    return current;
+}
+
 /**
  * LIVE verification that the current user may manage `guildId`:
  *   Supabase session -> Discord identity -> bot-token fetch of the guild and

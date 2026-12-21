@@ -30,7 +30,7 @@ const FEATURES_SHOWN = 6;
 const STUDIO_PAGE = { coding: '/features/studio', workflows: '/features/automation', prompt: '/features/studio' };
 
 const ERRORS = {
-    login_failed: 'Discord login did not complete. Please try again.',
+    login_failed: 'Sign-in did not complete. Please try again.',
     missing_code: 'The login link was incomplete. Please try again.',
     not_discord: 'Please sign in with a Discord account.'
 };

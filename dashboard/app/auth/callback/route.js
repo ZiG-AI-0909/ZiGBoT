@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
 import shared from '@/lib/shared';
 import { createUserClient, createServiceClient } from '@/lib/supabase/server';
 import { getUserGuilds } from '@/lib/discord';
@@ -7,6 +8,9 @@ import { env } from '@/lib/env';
 const { discordIdFromUser, canManageFromOAuthGuild, SNOWFLAKE } = shared;
 
 export const dynamic = 'force-dynamic';
+
+// Only same-site paths are accepted as a post-login target.
+const safeNext = (value) => (/^\/(?!\/)[^\s\\]*$/.test(String(value || '')) ? String(value) : null);
 
 export async function GET(request) {
     const url = new URL(request.url);
@@ -22,6 +26,20 @@ export async function GET(request) {
     }
 
     const user = data.user;
+    const cookieStore = await cookies();
+    const provider = cookieStore.get('zb_auth_provider')?.value;
+    const next = safeNext(cookieStore.get('zb_auth_next')?.value);
+    const isGoogle = provider === 'google' || (user.identities || []).some((i) => i.provider === 'google');
+
+    // Google (Gmail) sign-in for Office Tools: no Discord identity or guild list needed.
+    if (provider === 'google' || (isGoogle && !cookieStore.has('zb_auth_provider'))) {
+        const target = next || '/features/office-tools';
+        const response = NextResponse.redirect(`${origin}${target}`, { status: 303 });
+        response.cookies.set('zb_auth_provider', '', { path: '/', maxAge: 0 });
+        response.cookies.set('zb_auth_next', '', { path: '/', maxAge: 0 });
+        return response;
+    }
+
     const discordId = discordIdFromUser(user);
     if (!discordId) {
         await supabase.auth.signOut();
@@ -64,5 +82,9 @@ export async function GET(request) {
         console.error('[auth] guild list fetch failed:', guildError.message);
     }
 
-    return NextResponse.redirect(`${origin}/dashboard`, { status: 303 });
+    const target = next || '/dashboard';
+    const response = NextResponse.redirect(`${origin}${target}`, { status: 303 });
+    response.cookies.set('zb_auth_provider', '', { path: '/', maxAge: 0 });
+    response.cookies.set('zb_auth_next', '', { path: '/', maxAge: 0 });
+    return response;
 }

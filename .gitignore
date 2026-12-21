@@ -9,3 +9,7 @@ dashboard/.env.local
 bin/
 audit-reports/
 dashboard/public/monaco/
+
+# Local files that must not be pushed
+AI-WhatsApp-Business-Automation-Suite-main/
+AI-WhatsApp-Business-Automation-Suite-main.zip
