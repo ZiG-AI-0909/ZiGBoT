@@ -44,6 +44,7 @@ function resolveMemberBehavior({ config, mappings = [], memberRoleIds = [], role
 
     // Tone: a role mapping's tone, else 18+ members get roasted, else the server default.
     let tone = matched.find((m) => m.tone)?.tone || (isAdult ? 'savage' : null) || cfg.default_tone || 'gentle';
+    const reactionStyle = matched.find((m) => m.reaction_style)?.reaction_style || cfg.reaction_style || 'AUTO';
     // Pronouns: a role mapping, else the /setup gender roles, else the owner's from /setup.
     const pronouns = matched.find((m) => m.pronouns)?.pronouns
         || (hasAnyRole(owned, cfg.female_role_ids) ? 'she/her' : null)
@@ -77,6 +78,7 @@ function resolveMemberBehavior({ config, mappings = [], memberRoleIds = [], role
 
     return {
         tone,
+        reactionStyle,
         pronouns,
         isMinor,
         isAdult,
