@@ -7,7 +7,7 @@
  * timestamps, or anything outside this whitelist.
  */
 const {
-    FEATURE_KEYS, TONES, ROAST_INTENSITIES, TIERS, PRONOUNS, RESPONSE_LENGTHS, LIMITS, VOICE_SPEAKERS, VOICE_LANGUAGES
+    FEATURE_KEYS, TONES, REACTION_STYLES, ROAST_INTENSITIES, TIERS, PRONOUNS, RESPONSE_LENGTHS, LIMITS, VOICE_SPEAKERS, VOICE_LANGUAGES
 } = require('./constants');
 const { defaultGuildConfig } = require('./defaults');
 const { LANGUAGE_VALUES, DEFAULT_LANGUAGE } = require('./languages');
@@ -197,6 +197,7 @@ function validateGuildConfig(input, ctx = {}) {
     const value = {
         enabled: checkBool(errors, 'enabled', input.enabled, base.enabled),
         default_tone: checkEnum(errors, 'default_tone', input.default_tone, TONES, base.default_tone),
+        reaction_style: checkEnum(errors, 'reaction_style', input.reaction_style, REACTION_STYLES, base.reaction_style),
         replace_base_persona: checkBool(errors, 'replace_base_persona', input.replace_base_persona, false),
         custom_system_prompt: checkText(errors, 'custom_system_prompt', input.custom_system_prompt, LIMITS.customSystemPrompt),
         response_instructions: checkText(errors, 'response_instructions', input.response_instructions, LIMITS.responseInstructions),
@@ -360,6 +361,7 @@ function validateRoleMappings(input, ctx = {}) {
             tier: checkEnum(errors, 'tier', raw?.tier, TIERS, 'custom'),
             priority: checkInt(errors, 'priority', raw?.priority ?? 0, LIMITS.priorityMin, LIMITS.priorityMax, 0),
             tone: checkEnum(errors, 'tone', raw?.tone ?? null, TONES, null, { nullable: true }),
+            reaction_style: checkEnum(errors, 'reaction_style', raw?.reaction_style ?? null, REACTION_STYLES, null, { nullable: true }),
             pronouns: checkEnum(errors, 'pronouns', raw?.pronouns ?? null, PRONOUNS, null, { nullable: true }),
             instructions: checkText(errors, 'instructions', raw?.instructions, LIMITS.roleInstructions),
             allowed_features: checkFeatureList(errors, 'allowed_features', raw?.allowed_features),
@@ -401,6 +403,7 @@ function sanitizeStoredConfig(row, { guildId } = {}) {
         }
     }
     if (!TONES.includes(out.default_tone)) out.default_tone = defaults.default_tone;
+    if (!REACTION_STYLES.includes(out.reaction_style)) out.reaction_style = defaults.reaction_style;
     if (!ROAST_INTENSITIES.includes(out.roast_intensity)) out.roast_intensity = defaults.roast_intensity;
     if (!RESPONSE_LENGTHS.includes(out.response_length)) out.response_length = defaults.response_length;
     for (const [key, limit] of Object.entries(TEXT_LIMITS)) {
@@ -433,6 +436,7 @@ function sanitizeStoredMappings(rows) {
             tier: TIERS.includes(row.tier) ? row.tier : 'custom',
             priority: Number.isInteger(row.priority) ? row.priority : 0,
             tone: TONES.includes(row.tone) ? row.tone : null,
+            reaction_style: REACTION_STYLES.includes(row.reaction_style) ? row.reaction_style : null,
             pronouns: PRONOUNS.includes(row.pronouns) ? row.pronouns : null,
             instructions: cleanText(row.instructions).slice(0, LIMITS.roleInstructions),
             allowed_features: Array.isArray(row.allowed_features) ? row.allowed_features.filter((f) => FEATURE_KEYS.includes(f)) : [],

@@ -17,6 +17,7 @@ function defaultGuildConfig({ guildId, legacy = false, legacySettings = null } =
         guild_id: guildId ? String(guildId) : null,
         enabled: true,
         default_tone: legacy ? 'savage' : 'gentle',
+        reaction_style: 'AUTO',
         replace_base_persona: false,
         custom_system_prompt: '',
         response_instructions: '',

@@ -39,6 +39,7 @@ const TONE_HELP = {
     savage: 'ZiGBoT’s dark-humour roast persona (needs the “roast” feature).',
     neutral: 'A friendly, helpful assistant without the persona.'
 };
+const REACTION_STYLE_LABELS = { AUTO: 'Automatic (match persona)', CHAOTIC: 'Chaotic memes', SAVAGE: 'Playful savage', DARK_HUMOUR: 'Dark humour', DESI: 'Desi / Hinglish', BRAINROT: 'Gen-Z brainrot', WHOLESOME: 'Wholesome', NORMAL: 'Normal / helpful' };
 const INTENSITY_LABELS = { mild: 'Mild', spicy: 'Spicy', savage: 'Savage' };
 const INTENSITY_HELP = {
     mild: 'Light, friendly teasing. No profanity.',
@@ -516,6 +517,14 @@ function BehaviourTab({ draft, set, errors, meta, premium, channels, staleLangua
                 </div>
                 <Segmented label="Default tone" value={draft.default_tone} onChange={set('default_tone')} options={meta.tones.map((t) => ({ value: t, label: TONE_LABELS[t] }))} />
                 <p className="help" style={{ margin: 0 }}>{TONE_HELP[draft.default_tone]}</p>
+                <div className="field">
+                    <label htmlFor="reaction-style">Reaction style</label>
+                    <select id="reaction-style" value={draft.reaction_style || 'AUTO'} onChange={(e) => set('reaction_style')(e.target.value)}>
+                        {(meta.reactionStyles || Object.keys(REACTION_STYLE_LABELS)).map((value) => <option key={value} value={value}>{REACTION_STYLE_LABELS[value]}</option>)}
+                    </select>
+                    <span className="help">Adds contextual reaction flavour while preserving each member’s existing persona and safety rules.</span>
+                    {errors.reaction_style ? <span className="error">{errors.reaction_style}</span> : null}
+                </div>
                 <Switch id="owner-roast" checked={draft.owner_roast} onChange={set('owner_roast')} label="Roast the owner too" help="Off: the server owner always gets ZiGBoT's respectful assistant mode. On: the owner is roasted like everyone else (safety rules still apply)." />
                 {errors.default_tone ? <span className="error">{errors.default_tone}</span> : null}
             </div>
@@ -601,7 +610,7 @@ function RolesTab({ roles, roleById, mappings, setMappings, errors, meta, premiu
     const add = () => {
         const role = roleById.get(pick) || available[0];
         if (!role) return;
-        setMappings([...mappings, { role_id: role.id, role_name: role.name, tier: 'custom', priority: 0, tone: null, pronouns: null, instructions: '', allowed_features: [], denied_features: [] }]);
+        setMappings([...mappings, { role_id: role.id, role_name: role.name, tier: 'custom', priority: 0, tone: null, reaction_style: null, pronouns: null, instructions: '', allowed_features: [], denied_features: [] }]);
         setPick('');
     };
     const update = (index, next) => setMappings(mappings.map((m, i) => (i === index ? next : m)));
@@ -660,6 +669,13 @@ function RolesTab({ roles, roleById, mappings, setMappings, errors, meta, premiu
                                 <select id={`tone-${index}`} value={m.tone || ''} onChange={(e) => update(index, { ...m, tone: e.target.value || null })}>
                                     <option value="">Server default</option>
                                     {meta.tones.map((t) => <option key={t} value={t}>{TONE_LABELS[t]}</option>)}
+                                </select>
+                            </div>
+                            <div className="field">
+                                <label htmlFor={`reaction-style-${index}`}>Reaction style</label>
+                                <select id={`reaction-style-${index}`} value={m.reaction_style || ''} onChange={(e) => update(index, { ...m, reaction_style: e.target.value || null })}>
+                                    <option value="">Server default</option>
+                                    {(meta.reactionStyles || Object.keys(REACTION_STYLE_LABELS)).filter((value) => value !== 'AUTO').map((value) => <option key={value} value={value}>{REACTION_STYLE_LABELS[value]}</option>)}
                                 </select>
                             </div>
                             <div className="field">

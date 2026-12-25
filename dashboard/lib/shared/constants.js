@@ -23,6 +23,8 @@ const FEATURE_KEYS = Object.freeze(Object.keys(FEATURES));
 const DEFAULT_MEMBER_FEATURES = Object.freeze(['chat', 'music', 'voice', 'memory']);
 
 const TONES = Object.freeze(['gentle', 'savage', 'neutral']);
+// Reaction voice is independent from the base persona and role tone.
+const REACTION_STYLES = Object.freeze(['AUTO', 'CHAOTIC', 'SAVAGE', 'DARK_HUMOUR', 'DESI', 'BRAINROT', 'WHOLESOME', 'NORMAL']);
 // How hard Savage mode roasts (dashboard + /setup). Hard limits apply at
 // every level; only 'savage' allows mild profanity (lib/shared/roast.js).
 const ROAST_INTENSITIES = Object.freeze(['mild', 'spicy', 'savage']);
@@ -120,6 +122,7 @@ module.exports = {
     FEATURE_KEYS,
     DEFAULT_MEMBER_FEATURES,
     TONES,
+    REACTION_STYLES,
     ROAST_INTENSITIES,
     DEFAULT_ROAST_INTENSITY,
     TIERS,
