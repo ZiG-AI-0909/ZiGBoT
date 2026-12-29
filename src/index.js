@@ -1,5 +1,14 @@
 require('dotenv').config();
 
+// A single failed event handler must not end the whole process. Log the error
+// (so Render logs show the cause) and keep the bot online.
+process.on('unhandledRejection', (reason) => {
+    console.error('[ZiGBoT CRASH GUARD] Unhandled promise rejection:', reason?.stack || reason);
+});
+process.on('uncaughtException', (error) => {
+    console.error('[ZiGBoT CRASH GUARD] Uncaught exception:', error?.stack || error);
+});
+
 const { Client, GatewayIntentBits, Events, Partials } = require('discord.js');
 const { createFeatures } = require('./features');
 const { loadSettings } = require('./config/settings');
@@ -1220,6 +1229,8 @@ client.on(Events.MessageCreate, async (message) => {
 // Plain conversation gets a persona reply SPOKEN back into the voice channel
 // (NVIDIA hosted TTS), sharing one conversation memory per guild voice chat.
 async function handleVoiceTranscript({ guild, userId, transcript }) {
+    const turnStartedAt = Date.now();
+    const timing = (stage, startedAt, details = '') => console.log(`[ZiGBoT VC TIMING] stage=${stage} elapsed_ms=${Date.now() - startedAt}${details ? ` ${details}` : ''}`);
     const channel = guild.systemChannel || guild.channels.cache.find((c) => c.isTextBased());
     if (!channel) return;
 
@@ -1228,13 +1239,17 @@ async function handleVoiceTranscript({ guild, userId, transcript }) {
         guild,
         member: guild.members.cache.get(userId)
     };
+    let stageStartedAt = Date.now();
     const { ctx: voiceCtx, gSettings: voiceSettings, behavior: voiceBehavior } = await guildRuntime(guild, routeContext.member);
+    timing('guild_config', stageStartedAt);
     if (voiceCtx && voiceCtx.config.enabled === false) return;
     if (voiceBehavior && !hasFeature(voiceBehavior, 'chat')) return;
     if (blockedByAdultsOnly(voiceCtx?.config, voiceBehavior)) return;
     const voiceMemoryAllowed = !voiceCtx || (voiceCtx.config.memory_enabled !== false && hasFeature(voiceBehavior, 'memory'));
     const voiceReputationAllowed = !voiceCtx || voiceCtx.config.reputation_enabled !== false;
+    stageStartedAt = Date.now();
     const intent = buildVoiceTranscriptRoute(routeContext, transcript, voiceSettings, client.user.id);
+    timing('intent_route', stageStartedAt, `action=${intent.action || 'none'}`);
 
     if (intent.voiceNotice) {
         await channel.send(intent.voiceNotice).catch(() => {});
@@ -1242,7 +1257,9 @@ async function handleVoiceTranscript({ guild, userId, transcript }) {
     }
 
     try {
+        stageStartedAt = Date.now();
         const toolResult = await runIntent({ author: { id: userId }, channel, guild, member: routeContext.member }, voiceSettings, intent, { viaVoice: true, warnStore });
+        timing('tool_route', stageStartedAt, `handled=${Boolean(toolResult)}`);
         if (toolResult) {
             await channel.send(toolResult).catch(() => {});
             return;
@@ -1265,13 +1282,18 @@ async function handleVoiceTranscript({ guild, userId, transcript }) {
 
         // Same truthful personal-memory states as the text path, plus
         // reputation. Shared server memories stay text-only.
+        stageStartedAt = Date.now();
         const personal = await resolvePersonalMemory({ brain, guildId: guild.id, userId, memoryAllowed: voiceMemoryAllowed });
+        timing('memory_lookup', stageStartedAt, `state=${personal.state}`);
         let reputation = null;
         if (brain.isBehaviorAvailable() && voiceReputationAllowed) {
+            stageStartedAt = Date.now();
             try {
                 reputation = await brain.getBehaviorSummary(guild.id, userId);
             } catch {
                 reputation = null;
+            } finally {
+                timing('reputation_lookup', stageStartedAt, `available=${Boolean(reputation)}`);
             }
         }
 
@@ -1294,12 +1316,14 @@ async function handleVoiceTranscript({ guild, userId, transcript }) {
             rateLimitMax: voiceSettings.aiRateLimitMax
         });
 
+        timing('ai_generation', aiStartedAt);
         console.log(`[ZiGBoT VC] AI reply ready in ${Date.now() - aiStartedAt} ms`);
 
         defaultMemory.addMessage(memoryKey, 'user', transcript, authorName);
         defaultMemory.addMessage(memoryKey, 'assistant', replyText);
 
         // Speak first: the database bookkeeping below must never delay the voice.
+        const playbackStartedAt = Date.now();
         const speaking = speak(guild.id, voiceSettings, replyText)
             .catch((error) => console.error(`[ZiGBoT VOICE] Could not speak the reply: ${error.message}`));
 
@@ -1311,6 +1335,8 @@ async function handleVoiceTranscript({ guild, userId, transcript }) {
         }
 
         await speaking;
+        timing('reply_speech_complete', playbackStartedAt);
+        timing('end_to_end_after_asr', turnStartedAt);
     } catch (error) {
         console.error(`[ZiGBoT VOICE ROUTE] ${error.message}`);
     }
@@ -1339,7 +1365,10 @@ startHealthServer(undefined, { getStatus: botStatus });
         await brain.connectBrain(process.env.MONGODB_URI);
         warnStore = brain;
         console.log(`[ZiGBoT AFK] ${await afkStore.load()} member(s) AFK restored.`);
-        client.login(settings.discordToken);
+        client.login(settings.discordToken).catch((error) => {
+            console.error(`[ZiGBoT LOGIN] Discord login failed: ${error?.message || error}`);
+            process.exit(1);
+        });
     } catch (error) {
         console.error(`[ZiGBoT DB] MongoDB connection failed: ${error.message}`);
         console.error('[ZiGBoT DB] MONGODB_URI is required. Create a free cluster at cloud.mongodb.com (M0 tier), put the connection string in .env, and restart.');

@@ -32,21 +32,29 @@ const EMPTY_VC_LEAVE_AFTER_MS = 60_000;
 async function transcribeUtterance(settings, chunks) {
     // Whisper large-v3 on Groq first (best for Hinglish), then NVIDIA, then local.
     const failures = [];
+    const startedAt = Date.now();
+    const audioBytes = chunks.reduce((total, chunk) => total + (chunk?.length || 0), 0);
+    const audioSeconds = (audioBytes / (48_000 * 2 * 2)).toFixed(1);
     if (groqSpeech.isGroqEnabled(settings)) {
+        const providerStartedAt = Date.now();
         try {
-            return await groqSpeech.transcribePcmChunks(settings, chunks);
+            const transcript = await groqSpeech.transcribePcmChunks(settings, chunks);
+            console.log(`[ZiGBoT VC TIMING] stage=asr provider=Groq elapsed_ms=${Date.now() - providerStartedAt} audio_s=${audioSeconds} result=${transcript ? 'text' : 'empty'}`);
+            return transcript;
         } catch (error) {
-            console.error(`[ZiGBoT VOICE] Groq Whisper failed, trying NVIDIA: ${error.message}`);
+            console.error(`[ZiGBoT VC TIMING] stage=asr provider=Groq elapsed_ms=${Date.now() - providerStartedAt} outcome=fallback error=${error.message}`);
             failures.push(`Groq: ${error.message}`);
         }
     }
     if (settings.useNvidiaSpeech !== false) {
+        const providerStartedAt = Date.now();
         try {
             const transcript = await nvidiaSpeech.transcribePcmChunks(settings, chunks);
+            console.log(`[ZiGBoT VC TIMING] stage=asr provider=NVIDIA elapsed_ms=${Date.now() - providerStartedAt} audio_s=${audioSeconds} result=${transcript ? 'text' : 'empty'}`);
             if (transcript) return transcript;
             if (!failures.length) return '';
         } catch (error) {
-            console.error(`[ZiGBoT VOICE] NVIDIA ASR failed, trying local STT: ${error.message}`);
+            console.error(`[ZiGBoT VC TIMING] stage=asr provider=NVIDIA elapsed_ms=${Date.now() - providerStartedAt} outcome=fallback error=${error.message}`);
             failures.push(`NVIDIA: ${error.message}`);
         }
     }
@@ -57,7 +65,10 @@ async function transcribeUtterance(settings, chunks) {
     }
     const { directory, wavPath } = await nvidiaSpeech.writeTemporaryWav(chunks);
     try {
-        return (await localSpeech.transcribeWav(settings, wavPath)) || '';
+        const providerStartedAt = Date.now();
+        const transcript = (await localSpeech.transcribeWav(settings, wavPath)) || '';
+        console.log(`[ZiGBoT VC TIMING] stage=asr provider=local elapsed_ms=${Date.now() - providerStartedAt} audio_s=${audioSeconds} result=${transcript ? 'text' : 'empty'} total_asr_ms=${Date.now() - startedAt}`);
+        return transcript;
     } finally {
         await nvidiaSpeech.removeTemporaryDirectory(directory).catch(() => {});
     }
@@ -128,6 +139,7 @@ function startListening(guild, settings, onTranscript, { notify = null } = {}) {
             return;
         }
         console.log(`[ZiGBoT VC] capturing audio from user=${userId}`);
+        const captureStartedAt = Date.now();
         session.activeUsers.add(userId);
         const opusStream = receiver.subscribe(userId, {
             end: { behavior: EndBehaviorType.AfterSilence, duration: 1000 }
@@ -186,15 +198,20 @@ function startListening(guild, settings, onTranscript, { notify = null } = {}) {
                 return;
             }
             const seconds = (totalBytes / (48_000 * 2 * 2)).toFixed(1);
+            console.log(`[ZiGBoT VC TIMING] stage=capture elapsed_ms=${Date.now() - captureStartedAt} audio_s=${seconds} ended_by=${reason}`);
             console.log(`[ZiGBoT VC] utterance captured (${seconds}s, ${totalBytes} bytes, ended by ${reason}) user=${userId}; transcribing...`);
+            const asrStartedAt = Date.now();
             try {
                 const transcript = await transcribeUtterance(settings, chunks);
                 if (!transcript) {
-                    console.log('[ZiGBoT VC] ASR returned an empty transcript; ignoring.');
+                    console.log(`[ZiGBoT VC TIMING] stage=asr total_elapsed_ms=${Date.now() - asrStartedAt} result=empty`);
                     return;
                 }
+                console.log(`[ZiGBoT VC TIMING] stage=asr total_elapsed_ms=${Date.now() - asrStartedAt} result=text`);
                 console.log(`[ZiGBoT VC] transcript: "${transcript}"`);
+                const turnStartedAt = Date.now();
                 await onTranscript({ guild, userId, transcript });
+                console.log(`[ZiGBoT VC TIMING] stage=turn_after_asr elapsed_ms=${Date.now() - turnStartedAt}`);
             } catch (error) {
                 console.error(`[ZiGBoT VOICE] ${error.message}`);
                 if (typeof session.notify === 'function' && Date.now() - session.lastFailureNotice > FAILURE_NOTICE_EVERY_MS) {
