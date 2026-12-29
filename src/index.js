@@ -1,5 +1,14 @@
 require('dotenv').config();
 
+// A single failed event handler must not end the whole process. Log the error
+// (so Render logs show the cause) and keep the bot online.
+process.on('unhandledRejection', (reason) => {
+    console.error('[ZiGBoT CRASH GUARD] Unhandled promise rejection:', reason?.stack || reason);
+});
+process.on('uncaughtException', (error) => {
+    console.error('[ZiGBoT CRASH GUARD] Uncaught exception:', error?.stack || error);
+});
+
 const { Client, GatewayIntentBits, Events, Partials } = require('discord.js');
 const { createFeatures } = require('./features');
 const { loadSettings } = require('./config/settings');
@@ -1356,7 +1365,10 @@ startHealthServer(undefined, { getStatus: botStatus });
         await brain.connectBrain(process.env.MONGODB_URI);
         warnStore = brain;
         console.log(`[ZiGBoT AFK] ${await afkStore.load()} member(s) AFK restored.`);
-        client.login(settings.discordToken);
+        client.login(settings.discordToken).catch((error) => {
+            console.error(`[ZiGBoT LOGIN] Discord login failed: ${error?.message || error}`);
+            process.exit(1);
+        });
     } catch (error) {
         console.error(`[ZiGBoT DB] MongoDB connection failed: ${error.message}`);
         console.error('[ZiGBoT DB] MONGODB_URI is required. Create a free cluster at cloud.mongodb.com (M0 tier), put the connection string in .env, and restart.');
