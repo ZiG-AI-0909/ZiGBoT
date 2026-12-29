@@ -298,6 +298,16 @@ const client = new Client({
     allowedMentions: DEFAULT_ALLOWED_MENTIONS
 });
 
+// Login diagnostics: show in the Render log why a Discord connection stalls.
+client.on(Events.Error, (error) => console.error('[ZiGBoT DISCORD] Client error:', error?.stack || error?.message || error));
+client.on(Events.ShardDisconnect, (event) => console.error(`[ZiGBoT DISCORD] Gateway disconnected: code=${event?.code} reason=${event?.reason || 'none'}`));
+client.on(Events.ShardReconnecting, (id) => console.error(`[ZiGBoT DISCORD] Gateway reconnecting (shard ${id}).`));
+client.on(Events.Debug, (message) => {
+    if (client.isReady()) return;
+    const text = String(message || '');
+    if (/ws|gateway|identify|session|rest|rate.?limit/i.test(text)) console.log(`[ZiGBoT DISCORD DEBUG] ${text.slice(0, 300)}`);
+});
+
 // AFK status (src/afk): kept in memory, saved in MongoDB once it connects.
 const afkStore = createAfkStore({ getCollection: () => brain.getAfkCollection() });
 const afkHandler = createAfkHandler({ store: afkStore, botId: () => client.user?.id });
@@ -1365,8 +1375,22 @@ startHealthServer(undefined, { getStatus: botStatus });
         await brain.connectBrain(process.env.MONGODB_URI);
         warnStore = brain;
         console.log(`[ZiGBoT AFK] ${await afkStore.load()} member(s) AFK restored.`);
-        client.login(settings.discordToken).catch((error) => {
-            console.error(`[ZiGBoT LOGIN] Discord login failed: ${error?.message || error}`);
+        console.log('[ZiGBoT LOGIN] Connecting to Discord...');
+        const loginStartedAt = Date.now();
+        const loginWatch = setInterval(() => {
+            if (client.isReady()) {
+                clearInterval(loginWatch);
+                return;
+            }
+            console.error(`[ZiGBoT LOGIN] Still not connected after ${Math.round((Date.now() - loginStartedAt) / 1000)}s (ws.status=${client.ws?.status}, shards=${client.ws?.shards?.size ?? 0}).`);
+        }, 30_000);
+        loginWatch.unref?.();
+        client.login(settings.discordToken).then(() => {
+            clearInterval(loginWatch);
+            console.log(`[ZiGBoT LOGIN] Discord login finished in ${Date.now() - loginStartedAt} ms.`);
+        }).catch((error) => {
+            clearInterval(loginWatch);
+            console.log(`[ZiGBoT LOGIN] Discord login failed after ${Date.now() - loginStartedAt} ms: ${error?.message || error}`);
             process.exit(1);
         });
     } catch (error) {
