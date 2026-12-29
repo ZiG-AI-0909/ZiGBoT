@@ -299,6 +299,16 @@ const client = new Client({
     // REST diagnostics: log every Discord API request and its network error, and
     // add our own hard timeout so a dead connection can never hang forever.
     rest: {
+        // Do not leave login asleep for Discord's potentially very long
+        // gateway-info 429 retry_after. Fail this login attempt so the host can
+        // restart it later; all other routes retain discord.js rate-limit behavior.
+        rejectOnRateLimit(rateLimitData) {
+            const isGatewayInfo = rateLimitData.url?.includes('/gateway/bot');
+            if (isGatewayInfo) {
+                console.error(`[ZiGBoT LOGIN] Discord rate limited gateway info; retryAfter=${rateLimitData.retryAfter} ms.`);
+            }
+            return isGatewayInfo;
+        },
         async makeRequest(url, init = {}) {
             const method = init.method || 'GET';
             const startedAt = Date.now();
