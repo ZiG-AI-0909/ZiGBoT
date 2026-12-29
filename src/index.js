@@ -295,7 +295,35 @@ const client = new Client({
     // Reactions on messages sent before the bot started (starboard, role panels).
     partials: [Partials.Message, Partials.Reaction],
     // Safe default for sends that pass no allowedMentions (no @everyone/role pings).
-    allowedMentions: DEFAULT_ALLOWED_MENTIONS
+    allowedMentions: DEFAULT_ALLOWED_MENTIONS,
+    // REST diagnostics: log every Discord API request and its network error, and
+    // add our own hard timeout so a dead connection can never hang forever.
+    rest: {
+        async makeRequest(url, init = {}) {
+            const method = init.method || 'GET';
+            const startedAt = Date.now();
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 20_000);
+            const outerSignal = init.signal;
+            if (outerSignal) {
+                if (outerSignal.aborted) controller.abort();
+                else outerSignal.addEventListener('abort', () => controller.abort(), { once: true });
+            }
+            console.log(`[ZiGBoT DISCORD REST] -> ${method} ${url}`);
+            try {
+                const res = await fetch(url, { ...init, signal: controller.signal });
+                console.log(`[ZiGBoT DISCORD REST] <- ${res.status} ${method} ${url} (${Date.now() - startedAt} ms)`);
+                return res;
+            } catch (error) {
+                const cause = error?.cause;
+                const causeText = cause ? ` cause=${cause.code || cause.name || 'error'}: ${cause.message || ''}` : '';
+                console.error(`[ZiGBoT DISCORD REST] FAILED ${method} ${url} after ${Date.now() - startedAt} ms: ${error?.name}: ${error?.message}${causeText}`);
+                throw error;
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+    }
 });
 
 // Login diagnostics: show in the Render log why a Discord connection stalls.
