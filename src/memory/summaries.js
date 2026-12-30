@@ -2,12 +2,12 @@
  * Opt-in conversation summaries (episodic memory).
  *
  * A consenting member's own chat messages to the bot are batched in memory
- * (never stored as transcripts), then ONE Groq call per batch extracts at
+ * (never stored as transcripts), then ONE NVIDIA NIM call per batch extracts at
  * most 3 short facts. Every fact must pass, deterministically:
  *   strict JSON schema -> grounding (verbatim first-person evidence from the
  *   member's own messages, word overlap, no new numbers or names) ->
  *   sensitive-category, permission-claim and instruction-like filters.
- * Anything that fails is dropped, never repaired. Groq or MongoDB failures
+ * Anything that fails is dropped, never repaired. NVIDIA or MongoDB failures
  * save nothing and claim nothing. Daily caps live in MongoDB, the queue is
  * bounded, and nothing is retried.
  *
@@ -25,12 +25,12 @@ const OpenAI = require('openai');
 const { isCrisisMessage } = require('../../dashboard/lib/shared/safety');
 const { containsCredential, containsInstructionPayload } = require('../db/brain');
 
-const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
+const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 
 const isReasoningModel = (model) => /gpt-oss/i.test(String(model || ''));
 
 // The summary request for a model. gpt-oss models think briefly and keep the
-// reasoning out of the reply (Groq: reasoning_effort, include_reasoning).
+// reasoning out of the reply.
 function summaryRequest(model, messages, limits = SUMMARY_LIMITS) {
     const request = {
         model,
@@ -42,16 +42,15 @@ function summaryRequest(model, messages, limits = SUMMARY_LIMITS) {
     };
     if (isReasoningModel(model)) {
         request.max_tokens = limits.reasoningMaxTokens;
-        request.reasoning_effort = 'low';
-        request.include_reasoning = false;
+        request.reasoning_budget = 1024;
     }
     return request;
 }
 
-// What a failed Groq call may log: the HTTP status and Groq's short error
-// code (e.g. model_decommissioned). Never the message text, which can quote
+// What a failed model call may log: the HTTP status and short error
+// code. Never the message text, which can quote
 // the request; a code that is not a plain identifier is dropped.
-function groqErrorFields(error) {
+function providerErrorFields(error) {
     const status = Number.isInteger(error?.status) ? error.status : null;
     const raw = error?.code ?? error?.error?.code ?? null;
     const code = typeof raw === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(raw) ? raw : null;
@@ -277,7 +276,7 @@ function utcDay(ms) {
 function createSummaryService({
     brain,
     settings,
-    groq = null,
+    aiClient = null,
     limits = {},
     now = () => Date.now(),
     setTimer = (fn, ms) => {
@@ -293,16 +292,16 @@ function createSummaryService({
 } = {}) {
     const L = { ...SUMMARY_LIMITS, ...limits };
     const allowlist = new Set((settings.memorySummariesGuilds || []).map(String));
-    // Its own client: Groq only, no failover to another provider, no retries.
-    const client = groq || (settings.groqApiKey
-        ? new OpenAI({ apiKey: settings.groqApiKey, baseURL: GROQ_BASE_URL, maxRetries: 0, timeout: L.timeoutMs })
+    // NVIDIA NIM client, no provider fallback and no SDK retries.
+    const client = aiClient || (settings.nvidiaApiKey
+        ? new OpenAI({ apiKey: settings.nvidiaApiKey, baseURL: NVIDIA_BASE_URL, maxRetries: 0, timeout: L.timeoutMs })
         : null);
     const buffers = new Map();
     const queue = [];
     const recent = [];
     const stats = { batches: 0, dropped: 0, calls: 0, saved: 0 };
     // Channel messages arrive in volume, so the decision to BUFFER one uses
-    // short-lived caches. Every check before the Groq call and before the
+    // short-lived caches. Every check before the model call and before the
     // write reads MongoDB fresh, so a stale cache can never cause a save.
     const preferenceCache = new Map();
     const channelCache = new Map();
@@ -323,9 +322,9 @@ function createSummaryService({
             enabled: Boolean(settings.memorySummariesEnabled && client),
             switchOn: Boolean(settings.memorySummariesEnabled),
             channelsEnabled: Boolean(settings.memorySummariesEnabled && client && settings.memorySummariesChannelsEnabled),
-            groqConfigured: Boolean(client),
+            nvidiaConfigured: Boolean(client),
             guilds: allowlist.size === 0 ? 'all' : [...allowlist],
-            model: settings.groqSummaryModel
+            model: settings.summaryModel || settings.aiModel
         };
     }
 
@@ -462,13 +461,13 @@ function createSummaryService({
         let content;
         try {
             const response = await client.chat.completions.create(
-                summaryRequest(settings.groqSummaryModel, buildSummaryMessages(texts), L),
+                summaryRequest(settings.summaryModel || settings.aiModel, buildSummaryMessages(texts), L),
                 { timeout: L.timeoutMs, maxRetries: 0 }
             );
             content = response?.choices?.[0]?.message?.content;
         } catch (error) {
             if (error?.status === 429) pausedUntil = now() + L.pauseOn429Ms;
-            return record(batch, { status: 'groq-failed', origin, ...groqErrorFields(error) });
+            return record(batch, { status: 'provider-failed', origin, ...providerErrorFields(error) });
         }
 
         const parsed = validateSummaryOutput(content);
@@ -645,28 +644,28 @@ function createSummaryService({
 
 /**
  * Startup check for the summary model, like the chat model check in
- * src/ai/providers.js: is it in this Groq key's model list, and does it
- * answer a JSON-mode request? Logs HTTP status and Groq error code only,
+ * src/ai/providers.js: is it in the NVIDIA key's model list, and does it
+ * answer a JSON-mode request? Logs HTTP status and provider error code only,
  * never message text or the key. Never throws.
  */
 async function checkSummaryModel(settings, { fetchImpl = globalThis.fetch, logger = console } = {}) {
-    const model = settings.groqSummaryModel;
+    const model = settings.summaryModel || settings.aiModel;
     const tag = '[ZiGBoT SUMMARY CHECK]';
-    if (!settings.groqApiKey || !model) return { ok: false, skipped: true };
-    const headers = { Authorization: `Bearer ${settings.groqApiKey}`, 'Content-Type': 'application/json' };
+    if (!settings.nvidiaApiKey || !model) return { ok: false, skipped: true };
+    const headers = { Authorization: `Bearer ${settings.nvidiaApiKey}`, 'Content-Type': 'application/json' };
     try {
-        const list = await fetchImpl(`${GROQ_BASE_URL}/models`, { headers, signal: AbortSignal.timeout(10_000) });
+        const list = await fetchImpl(`${NVIDIA_BASE_URL}/models`, { headers, signal: AbortSignal.timeout(10_000) });
         if (!list.ok) {
-            logger.error?.(`${tag} could not list Groq models (status=${list.status}); check GROQ_API_KEY.`);
+            logger.error?.(`${tag} could not list NVIDIA models (status=${list.status}); check NVIDIA_API_KEY.`);
             return { ok: false, status: list.status };
         }
         const ids = ((await list.json())?.data || []).map((m) => String(m.id));
         if (!ids.includes(model)) {
             const alternatives = ids.filter((id) => isReasoningModel(id) && !/safeguard/i.test(id)).slice(0, 3);
-            logger.error?.(`${tag} model ${model} is NOT available to this Groq key (retired or no access), so every summary batch will fail. Set GROQ_SUMMARY_MODEL to an available model${alternatives.length ? `, e.g. ${alternatives.join(', ')}` : ''}.`);
+            logger.error?.(`${tag} model ${model} is NOT available to this NVIDIA key; set AI_MODEL to an available model${alternatives.length ? `, e.g. ${alternatives.join(', ')}` : ''}.`);
             return { ok: false, listed: false };
         }
-        const probe = await fetchImpl(`${GROQ_BASE_URL}/chat/completions`, {
+        const probe = await fetchImpl(`${NVIDIA_BASE_URL}/chat/completions`, {
             method: 'POST',
             headers,
             body: JSON.stringify(summaryRequest(model, [
@@ -678,7 +677,7 @@ async function checkSummaryModel(settings, { fetchImpl = globalThis.fetch, logge
         if (!probe.ok) {
             let code = null;
             try {
-                code = groqErrorFields({ status: probe.status, code: (await probe.json())?.error?.code }).errorCode;
+                code = providerErrorFields({ status: probe.status, code: (await probe.json())?.error?.code }).errorCode;
             } catch { /* no JSON body */ }
             logger.error?.(`${tag} model ${model} failed a JSON-mode test request (status=${probe.status}${code ? ` code=${code}` : ''}).`);
             return { ok: false, listed: true, status: probe.status, code };
@@ -695,7 +694,7 @@ module.exports = {
     createSummaryService,
     checkSummaryModel,
     summaryRequest,
-    groqErrorFields,
+    providerErrorFields,
     prepareMessage,
     isRoleplay,
     sensitiveCategory,

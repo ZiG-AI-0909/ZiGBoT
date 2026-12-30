@@ -1,12 +1,7 @@
 const { parseIdentityGuilds, FREE_IDENTITY_PILOT_GUILDS } = require('../../dashboard/lib/shared/identity');
 
 const required = ['DISCORD_TOKEN'];
-// Chat AI providers (src/ai/providers.js). Each one runs only when its key is
-// set, so only the configured provider's key is needed — at least one must be.
-const CHAT_PROVIDER_KEYS = [
-    { provider: 'Groq', env: 'GROQ_API_KEY' },
-    { provider: 'NVIDIA', env: 'NVIDIA_API_KEY' }
-];
+// NVIDIA NIM is the sole chat and voice AI provider.
 
 const defaultGentleRoles = [
     // Female Gentle Roles
@@ -51,10 +46,7 @@ function loadSettings() {
         throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
     }
     const hasKey = (name) => Boolean(String(process.env[name] || '').trim());
-    if (!CHAT_PROVIDER_KEYS.some(({ env }) => hasKey(env))) {
-        const options = CHAT_PROVIDER_KEYS.map(({ provider, env }) => `${env} (${provider})`).join(' or ');
-        throw new Error(`No chat AI provider configured: set ${options}. At least one is required; set only the key for the provider you use.`);
-    }
+    if (!hasKey('NVIDIA_API_KEY')) throw new Error('NVIDIA_API_KEY is required for chat and hosted voice features.');
 
     const parseArgs = (value) => {
         try {
@@ -166,9 +158,7 @@ function loadSettings() {
         dblToken: (process.env.DBL_TOKEN || '').trim(),
         customIdentityGuilds: [], // Legacy rollout allowlist no longer restricts Premium servers.
         customIdentityFreeGuilds: [...new Set([...FREE_IDENTITY_PILOT_GUILDS, ...parseIdentityGuilds(process.env.CUSTOM_IDENTITY_FREE_GUILDS)])],
-        // Groq retired llama-3.1-8b-instant for free/developer keys on
-        // 2026-08-16; gpt-oss-20b is its listed replacement and supports JSON mode.
-        groqSummaryModel: process.env.GROQ_SUMMARY_MODEL || 'openai/gpt-oss-20b',
+        summaryModel: process.env.AI_MODEL || 'openai/gpt-oss-20b',
         sttCommand: process.env.STT_COMMAND || '',
         sttArgs: parseArgs(process.env.STT_ARGS),
         ttsCommand: process.env.TTS_COMMAND || '',
@@ -180,12 +170,7 @@ function loadSettings() {
         // Render's free tier, so the hosted path is what actually works there.
         // Set NVIDIA_SPEECH=false to force the legacy local STT/TTS commands.
         useNvidiaSpeech: process.env.NVIDIA_SPEECH !== 'false',
-        // Whisper large-v3 on Groq for speech-to-text when a key is set.
-        groqApiKey: process.env.GROQ_API_KEY || '',
-        groqSttModel: process.env.GROQ_STT_MODEL || 'whisper-large-v3-turbo',
-        // Voice-chat replies on Groq (text chat uses NVIDIA AI_MODEL); each backs up the other.
-        groqChatModel: process.env.GROQ_CHAT_MODEL || 'openai/gpt-oss-20b',
-        // Sarvam AI Bulbul for the speaking voice when a key is set.
+        // Sarvam provides spoken output; NVIDIA remains the chat and ASR provider.
         sarvamApiKey: process.env.SARVAM_API_KEY || '',
         sarvamVoice: process.env.SARVAM_VOICE || 'shubh',
         sarvamModel: process.env.SARVAM_MODEL || 'bulbul:v3',

@@ -247,7 +247,7 @@ Transient disconnects (channel moves, regional blips) no longer kill playback si
 | Variable | Description |
 |---|---|
 | `DISCORD_TOKEN` | Discord bot token from the Developer Portal |
-| `NVIDIA_API_KEY` | NVIDIA NIM API key (or OpenAI-compatible endpoint key) |
+| `NVIDIA_API_KEY` | NVIDIA NIM API key used for chat, voice transcription, AI replies in voice, and summaries |
 | `MONGODB_URI` | MongoDB Atlas connection string (free M0 tier at cloud.mongodb.com) — the process exits at startup without it |
 
 ### Behavior
@@ -256,7 +256,7 @@ Transient disconnects (channel moves, regional blips) no longer kill playback si
 | `SERVER_OWNER_ID` | — | Discord user ID of the server owner (ZiG: `1296202178263912448`). Single-server fallback; still requires matching `guild.ownerId`. |
 | `SERVER_OWNER_ROLE_NAME` | `꧁༺ ZiG ༻꧂` | Display name of the owner's role (informational) |
 | `GUILD_CONFIG` | — | Per-guild owners/admins (multi-server). JSON: `{"<guildId>": {"ownerId": "...", "adminRoleNames": ["..."]}}` |
-| `AI_MODEL` | `openai/gpt-oss-20b` | Model used for chat completions |
+| `AI_MODEL` | `openai/gpt-oss-20b` | NVIDIA NIM model used for chat completions and AI summaries |
 | `LOG_CHANNEL_ID` | — | Channel that receives audit log entries |
 | `RESPOND_TO_ALL_MESSAGES` | `false` | Reply to every message in every server |
 | `CHAT_CHANNEL_IDS` | — | Comma-separated channel IDs for always-on chat |
@@ -290,11 +290,13 @@ Transient disconnects (channel moves, regional blips) no longer kill playback si
 |---|---|---|
 | `VOICE_MODE` | `push-to-talk` | Voice mode |
 | `STORE_TRANSCRIPTS` | `false` | Persist voice transcripts (temp files deleted by default) |
-| `NVIDIA_SPEECH` | `true` | Use NVIDIA hosted ASR/TTS (no local binaries — Render-friendly). `false` restores legacy local STT/TTS commands |
+| `NVIDIA_SPEECH` | `true` | Use NVIDIA hosted ASR and TTS fallback (no local binaries — Render-friendly). `false` restores local STT/TTS fallback |
 | `NVIDIA_ASR_FUNCTION_ID` | multilingual Parakeet | Override the hosted Riva ASR model function-id |
 | `NVIDIA_TTS_ENDPOINT` | Magpie multilingual | Override the hosted Magpie TTS base URL |
 | `NVIDIA_TTS_LANGUAGE` | `en-US` | TTS language (use `hi-IN` for Hindi) |
 | `NVIDIA_TTS_VOICE` | `Magpie-Multilingual.EN-US.Aria` | TTS voice name (list via the endpoint's `list_voices`) |
+| `SARVAM_API_KEY` | — | Optional Sarvam TTS key; Sarvam speaks NVIDIA-generated replies when configured |
+| `SARVAM_VOICE` / `SARVAM_MODEL` / `SARVAM_PACE` | `shubh` / `bulbul:v3` / provider default | Optional Sarvam voice output settings |
 | `STT_COMMAND` / `STT_ARGS` | — | Legacy local STT executable + JSON arg template (`{input}`, `{output}`) — only used when `NVIDIA_SPEECH=false` or as fallback |
 | `TTS_COMMAND` / `TTS_ARGS` | — | Legacy local TTS executable + JSON arg template (`{text}`, `{output}`) — only used when `NVIDIA_SPEECH=false` or as fallback |
 | `STT_TIMEOUT_MS` / `TTS_TIMEOUT_MS` | `60000` | Executable timeouts (legacy local path) |
@@ -430,7 +432,7 @@ commands require this permission.
 
 - **Multi-server:** per-guild owners/admins via `GUILD_CONFIG`; conversation memory, music queues, and voice sessions are per-guild.
 - **Persistence scope:** warnings and selective 30-day personal memories are persisted in MongoDB Atlas (required at startup). Short-term conversation memory and music queues intentionally stay in-process and reset on restart. Automatic memory capture depends on Discord delivering guild messages to the bot; grant it View Channel access in each channel to monitor, and enable the privileged Message Content intent in the Discord Developer Portal.
-- **Voice listening** uses NVIDIA hosted speech by default (`NVIDIA_SPEECH=true`): Discord audio is downsampled in pure JS (no ffmpeg) and sent to the hosted Riva ASR endpoint, and replies are synthesized with hosted Magpie TTS and played back as raw PCM — no local binaries, so it works on Render's free tier. Plain conversation in voice chat gets spoken replies; set `NVIDIA_SPEECH=false` to restore the legacy local-executable pipeline.
+- **Voice listening** uses NVIDIA hosted speech recognition by default (`NVIDIA_SPEECH=true`): Discord audio is downsampled in pure JS (no ffmpeg) and sent to the hosted Riva ASR endpoint. NVIDIA NIM generates the AI response; if `SARVAM_API_KEY` is configured, Sarvam converts that response to speech, with NVIDIA Magpie TTS as the fallback. Without Sarvam, NVIDIA TTS speaks replies directly. Set `NVIDIA_SPEECH=false` to use the configured local speech commands instead.
 - **Slash-command global registration** (when `SLASH_COMMAND_GUILD_IDS` is empty) can take up to an hour to propagate on Discord's side; guild-scoped registration is instant.
 - **Compliance stance:** playback is restricted to direct HTTPS sources — no YouTube/Spotify scraping, search, or DRM bypass, by explicit design.
 - **Safety in depth:** crisis gate → intent classification → authorization → confirmation → execution → audit → post-generation moderation. Prompts are never the only safety boundary.

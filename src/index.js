@@ -153,6 +153,7 @@ const guildStore = new GuildConfigStore({
 const summaryService = createSummaryService({
     brain,
     settings,
+    aiClient: ai.client,
     // A batch from someone no longer in the server is discarded.
     isMember: async (guildId, userId) => {
         const guild = client.guilds.cache.get(guildId);
@@ -212,7 +213,7 @@ const summaryChannelCommands = createSummaryChannelCommands({ brain, summaryServ
     const summaryStatus = summaryService.status();
     console.log(`[ZiGBoT MEMORY] Conversation summaries: ${summaryStatus.enabled
         ? `ON (${summaryStatus.guilds === 'all' ? 'all servers' : `${summaryStatus.guilds.length} listed server(s)`}, model ${summaryStatus.model}, opt-in per member; channel summaries ${summaryStatus.channelsEnabled ? 'ON' : 'OFF'})`
-        : summaryStatus.switchOn ? 'OFF (GROQ_API_KEY missing)' : 'OFF (MEMORY_SUMMARIES_ENABLED)'}`);
+        : summaryStatus.switchOn ? 'OFF (NVIDIA_API_KEY missing)' : 'OFF (MEMORY_SUMMARIES_ENABLED)'}`);
     // Log whether the summary model still exists and answers in JSON mode.
     if (summaryStatus.enabled && !process.env.NODE_TEST_CONTEXT) void checkSummaryModel(settings);
 }

@@ -524,8 +524,7 @@ function buildReplySystemPrompt({ tone = 'savage', gender = null, isOwner = fals
 }
 
 function createAiClient(settings) {
-    // Text chat: NVIDIA first; voice chat asks for Groq first (see reply()).
-    // Each provider backs up the other.
+    // NVIDIA NIM handles text and voice replies.
     const client = createChatClient(settings);
     console.log(`[ZiGBoT AI] Chat providers: ${client.providers.map((p) => `${p.name} (${p.model})`).join(' -> ')}`);
     // Log at startup whether each key can really use its model (not under tests).
@@ -648,7 +647,7 @@ function createAiClient(settings) {
                     top_p: 1,
                     max_tokens: fast ? 1024 : 4096,
                     stream: false
-                }, fast ? { timeout: 30_000, maxRetries: 1, reasoningLow: true, prefer: 'Groq' } : undefined);
+                }, fast ? { timeout: 30_000, maxRetries: 1, reasoningLow: true } : undefined);
                 const content = response.choices?.[0]?.message?.content;
                 if (!content) throw new Error('AI returned an empty response.');
                 // Any GIF tag is removed here, requested or not, so it can never be shown or spoken.

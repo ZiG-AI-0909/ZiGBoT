@@ -35,7 +35,7 @@ function summariesOnNotice(channelIds = [], channelsNote = '') {
         : 'your own messages to me — never other people\'s, never my replies —';
     return [
         '✅ Automatic conversation summaries are **ON** for you in this server.',
-        `What happens: after you chat for a while (about 12 messages, or 10 quiet minutes), ${what} are summarised into at most 3 short facts by the same AI provider that writes my replies (Groq). No transcript is stored.`,
+        `What happens: after you chat for a while (about 12 messages, or 10 quiet minutes), ${what} are summarised into at most 3 short facts by the same NVIDIA AI provider that writes my replies. No transcript is stored.`,
         ...(channelIds.length > 0 ? ['If admins add another channel later, it is not read for you until you run `/memory summaries state:on` again.'] : []),
         ...(channelsNote ? [channelsNote] : []),
         'Facts about health, religion, politics, sexuality, money, relationships, where you live, contact details, or passwords are dropped. Summaries are labelled automatic and unverified, kept for 30 days, private to you, and never shared.',

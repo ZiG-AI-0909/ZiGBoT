@@ -11,7 +11,6 @@ const {
 } = require('@discordjs/voice');
 const localSpeech = require('./localSpeech');
 const nvidiaSpeech = require('./nvidiaSpeech');
-const groqSpeech = require('./groqSpeech');
 const sarvamSpeech = require('./sarvamSpeech');
 
 const sessions = new Map();
@@ -30,22 +29,11 @@ const EMPTY_VC_LEAVE_AFTER_MS = 60_000;
  * nothing intelligible was captured.
  */
 async function transcribeUtterance(settings, chunks) {
-    // Whisper large-v3 on Groq first (best for Hinglish), then NVIDIA, then local.
+    // NVIDIA hosted speech is the default; a configured local command is fallback.
     const failures = [];
     const startedAt = Date.now();
     const audioBytes = chunks.reduce((total, chunk) => total + (chunk?.length || 0), 0);
     const audioSeconds = (audioBytes / (48_000 * 2 * 2)).toFixed(1);
-    if (groqSpeech.isGroqEnabled(settings)) {
-        const providerStartedAt = Date.now();
-        try {
-            const transcript = await groqSpeech.transcribePcmChunks(settings, chunks);
-            console.log(`[ZiGBoT VC TIMING] stage=asr provider=Groq elapsed_ms=${Date.now() - providerStartedAt} audio_s=${audioSeconds} result=${transcript ? 'text' : 'empty'}`);
-            return transcript;
-        } catch (error) {
-            console.error(`[ZiGBoT VC TIMING] stage=asr provider=Groq elapsed_ms=${Date.now() - providerStartedAt} outcome=fallback error=${error.message}`);
-            failures.push(`Groq: ${error.message}`);
-        }
-    }
     if (settings.useNvidiaSpeech !== false) {
         const providerStartedAt = Date.now();
         try {
@@ -261,7 +249,7 @@ async function speak(guildId, settings, rawText) {
     const ttsStartedAt = Date.now();
     let ttsProvider = 'local';
 
-    // Sarvam (Indian voices) first, then NVIDIA, then a local TTS command.
+    // Sarvam provides spoken output when configured; NVIDIA TTS is the fallback.
     if (sarvamSpeech.isSarvamEnabled(settings)) {
         try {
             const result = await sarvamSpeech.synthesizeSpeech(settings, text);

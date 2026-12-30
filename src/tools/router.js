@@ -316,7 +316,7 @@ function voiceNotify(message) {
 // Real state of the opt-in summaries feature for one server (diagnostics).
 function summariesDiagnostic(settings, guildId) {
     if (!settings.memorySummariesEnabled) return 'OFF (MEMORY_SUMMARIES_ENABLED is not true)';
-    if (!settings.groqApiKey) return '⚠️ switched on, but GROQ_API_KEY is missing — not running';
+    if (!settings.nvidiaApiKey) return '⚠️ switched on, but NVIDIA_API_KEY is missing — not running';
     const guilds = settings.memorySummariesGuilds || [];
     if (guilds.length > 0 && !guilds.includes(String(guildId))) return 'ON, but not in this server (MEMORY_SUMMARIES_GUILDS)';
     return 'ON in this server — opt-in per member with /memory summaries';

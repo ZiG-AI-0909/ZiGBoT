@@ -3,26 +3,19 @@
  * (client.chat.completions.create), so every existing caller works as is,
  * but each request goes to the providers in order and moves on when one fails:
  *
- *   NVIDIA (NVIDIA_API_KEY, model AI_MODEL)        — text chat, intents, roasts
- *   Groq   (GROQ_API_KEY, model GROQ_CHAT_MODEL)   — first for voice chat (fast)
- *
- * Default order is NVIDIA then Groq. Request option `prefer: 'Groq'` moves
- * that provider to the front (voice chat). Either one backs up the other.
+ *   NVIDIA NIM (NVIDIA_API_KEY, model AI_MODEL) — text and voice chat
  * The caller's `model` is replaced by each provider's own model name.
  * Request option `reasoningLow: true` asks reasoning models (gpt-oss) to think
  * briefly — used for voice chat, where latency matters most.
  */
 const OpenAI = require('openai');
 
-const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
 const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
-const DEFAULT_GROQ_CHAT_MODEL = 'openai/gpt-oss-20b';
 // The SDK defaults (10 min timeout, 2 retries) would leave a user waiting for
-// a queued NVIDIA request long before Groq got a turn. NVIDIA's free endpoints
+// a queued NVIDIA request long before the caller gets an error. NVIDIA's free endpoints
 // can stall on cold starts, so it gets no retry: failing over is faster.
 // Per-request options (voice chat) still override these.
 const NVIDIA_CLIENT_OPTIONS = { timeout: 45_000, maxRetries: 0 };
-const GROQ_CLIENT_OPTIONS = { timeout: 45_000, maxRetries: 1 };
 
 function buildProviders(settings, { OpenAIClass = OpenAI } = {}) {
     const providers = [];
@@ -31,13 +24,6 @@ function buildProviders(settings, { OpenAIClass = OpenAI } = {}) {
             name: 'NVIDIA',
             model: settings.aiModel,
             client: new OpenAIClass({ apiKey: settings.nvidiaApiKey, baseURL: NVIDIA_BASE_URL, ...NVIDIA_CLIENT_OPTIONS })
-        });
-    }
-    if (settings.groqApiKey) {
-        providers.push({
-            name: 'Groq',
-            model: settings.groqChatModel || DEFAULT_GROQ_CHAT_MODEL,
-            client: new OpenAIClass({ apiKey: settings.groqApiKey, baseURL: GROQ_BASE_URL, ...GROQ_CLIENT_OPTIONS })
         });
     }
     return providers;
@@ -75,7 +61,7 @@ function emptyResponseError(response) {
 
 /** An OpenAI-compatible client that fails over between the configured providers. */
 function createChatClient(settings, { providers = buildProviders(settings), logger = console, now = Date.now } = {}) {
-    if (providers.length === 0) throw new Error('No chat AI configured: set GROQ_API_KEY or NVIDIA_API_KEY.');
+    if (providers.length === 0) throw new Error('No chat AI configured: set NVIDIA_API_KEY.');
     const downUntil = new Map();
     const isDown = (provider) => (downUntil.get(provider.name) || 0) > now();
     function markDown(name, ms = PROVIDER_COOLDOWN_MS) {
@@ -156,7 +142,6 @@ async function findWorkingModels(check, ids, fetchImpl) {
  */
 async function checkProviders(settings, { fetchImpl = globalThis.fetch, logger = console } = {}) {
     const checks = [];
-    if (settings.groqApiKey) checks.push({ name: 'Groq', base: GROQ_BASE_URL, key: settings.groqApiKey, model: settings.groqChatModel || DEFAULT_GROQ_CHAT_MODEL });
     if (settings.nvidiaApiKey) checks.push({ name: 'NVIDIA', base: NVIDIA_BASE_URL, key: settings.nvidiaApiKey, model: settings.aiModel });
     const results = [];
     for (const check of checks) {
@@ -203,4 +188,4 @@ async function checkProviders(settings, { fetchImpl = globalThis.fetch, logger =
     return results;
 }
 
-module.exports = { createChatClient, buildProviders, checkProviders, hasUsableContent, DEFAULT_GROQ_CHAT_MODEL };
+module.exports = { createChatClient, buildProviders, checkProviders, hasUsableContent };
